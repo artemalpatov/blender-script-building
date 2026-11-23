@@ -13,7 +13,7 @@
 
 
 
-
+cd /d D:\Blender\RandomShi\blender-script-building
 git add .
 git commit -m "Краткое описание того, что вы добавили"
 git push

@@ -44,8 +44,8 @@ class MESH_OT_create_box(bpy.types.Operator):
                 
                 current_floors = random.randint(1, f)
                 
-                for i in range(current_floors):
-                    
+                for i in range(current_floors):  
+                              
                     ret = bmesh.ops.create_cube(bm, size=1.0)
                     verts = ret['verts']
                     
@@ -55,6 +55,47 @@ class MESH_OT_create_box(bpy.types.Operator):
                     pos_z = (h / 2) + (i * (h + gap))
                     # Поднимаем на половину высоты, чтобы здание стояло ровно на полу (Z=0)
                     bmesh.ops.translate(bm, vec=(pos_x, pos_y, pos_z), verts=verts)
+                    
+                    floor_faces = set(f for v in verts for f in v.link_faces)
+                    wall_faces = [face for face in floor_faces if abs(face.normal.z) < 0.1]
+                    
+                    bmesh.ops.inset_individual(
+                        bm,
+                        faces=wall_faces,
+                        thickness=0.35,
+                        depth=0.0,
+                        use_relative_offset=False
+                    )
+                    
+                    # 3. Создаем прямые откосы через экструдирование
+                    ext_res = bmesh.ops.extrude_discrete_faces(bm, faces=wall_faces)
+                    glass_faces = ext_res['faces']
+                    
+                    # 4. Задвигаем только новые стекла внутрь на 8 см
+                    # Важно: собираем уникальные вершины через set(), чтобы не сдвигать общие углы дважды!
+                    glass_verts = set(v for face in glass_faces for v in face.verts)
+                    
+                    # Так как для каждого окна направление свое, двигаем каждое окно отдельно:
+                    for face in glass_faces:
+                        # Запоминаем направление нормали ДО сдвига
+                        n = face.normal.copy()
+                        for v in face.verts:
+                            v.co -= n * 0.15
+                            
+                    
+                    if i == current_floors - 1:
+                        floor_faces = set(f for v in verts for f in v.link_faces)
+                        roof_faces = [face for face in floor_faces if face.normal.z > 0.9]
+                        
+                        bmesh.ops.inset_individual(
+                            bm,
+                            faces=roof_faces,
+                            thickness = 0.3,
+                            depth = 0.0
+                        )
+                        
+                        roof_verts = [v for face in roof_faces for v in face.verts]
+                        bmesh.ops.translate(bm, vec=(0, 0, -0.4), verts=roof_verts)
 
 
         # 4. Переносим геометрию из памяти в объект и чистим память
