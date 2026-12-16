@@ -73,7 +73,7 @@ class MESH_OT_create_box(bpy.types.Operator):
                     
                     # 4. Задвигаем только новые стекла внутрь на 8 см
                     # Важно: собираем уникальные вершины через set(), чтобы не сдвигать общие углы дважды!
-                    glass_verts = set(v for face in glass_faces for v in face.verts)
+                    
                     
                     # Так как для каждого окна направление свое, двигаем каждое окно отдельно:
                     for face in glass_faces:
@@ -84,18 +84,24 @@ class MESH_OT_create_box(bpy.types.Operator):
                             
                     
                     if i == current_floors - 1:
-                        floor_faces = set(f for v in verts for f in v.link_faces)
+                        floor_faces = set(face for v in verts for face in v.link_faces)
                         roof_faces = [face for face in floor_faces if face.normal.z > 0.9]
                         
                         bmesh.ops.inset_individual(
                             bm,
                             faces=roof_faces,
                             thickness = 0.3,
-                            depth = 0.0
+                            depth = 0.0,
+                            use_relative_offset=False
                         )
                         
-                        roof_verts = [v for face in roof_faces for v in face.verts]
-                        bmesh.ops.translate(bm, vec=(0, 0, -0.4), verts=roof_verts)
+                        ext_res = bmesh.ops.extrude_discrete_faces(bm, faces=roof_faces)
+                        roof_inner = ext_res['faces']
+                        
+                        for face in roof_inner:
+                            n = face.normal.copy()
+                            for v in face.verts:
+                                v.co -= n * 0.4
 
 
         # 4. Переносим геометрию из памяти в объект и чистим память
