@@ -11,14 +11,14 @@ import bpy
 import bmesh
 import random
 
-# 1. ОПЕРАТОР: Вся логика создания 3D-модели живет здесь
+
 class MESH_OT_create_box(bpy.types.Operator):
     bl_idname = "mesh.create_box"
     bl_label = "Create mesh"
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        # 1. Читаем параметры из интерфейса
+        # 1. Read parameters from blender tool
         w = context.scene.my_width
         h = context.scene.my_height
         f = context.scene.my_floors 
@@ -28,12 +28,55 @@ class MESH_OT_create_box(bpy.types.Operator):
         street = context.scene.my_street
         
 
-        # 2. Создаем пустой объект в Blender
+        # 2. Create new object in Blender
         mesh = bpy.data.meshes.new("Building_Mesh")
         obj = bpy.data.objects.new("Building", mesh)
         context.collection.objects.link(obj)
         
-        # 3. Создаем геометрию через bmesh (в памяти)
+        # for walls
+        mat_wall = bpy.data.materials.get("Wall_Mat")
+        if not mat_wall:
+             mat_wall = bpy.data.materials.new(name = "Wall_Mat")
+             mat_wall.use_nodes = True
+             nodes = mat_wall.node_tree.nodes
+             links = mat_wall.node_tree.links
+             
+             bsdf = next((n for n in nodes if n.type == 'BSDF_PRINCIPLED'), None)
+             if bsdf:
+                bsdf.inputs[0].default_value = (0.22, 0.23, 0.25, 1.0)
+                bsdf.inputs[2].default_value = 0.85
+                
+                noise = nodes.new(type="ShaderNodeTexNoise")
+                noise.inputs["Scale"].default_value = 25.0
+                noise.inputs["Detail"].default_value = 6.0
+                
+                bump = nodes.new(type="ShaderNodeBump")
+                bump.inputs["Strength"].default_value = 0.15
+                
+                links.new(noise.outputs["Fac"], bump.inputs["Height"])
+                links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+                
+
+        # for windows
+        mat_glass = bpy.data.materials.get("Glass_Mat")
+        if not mat_glass:
+            mat_glass = bpy.data.materials.new(name = "Glass_Mat")
+            mat_glass.use_nodes = True
+            
+            bsdf_glass = mat_glass.node_tree.nodes.get("Principled BSDF")
+            if bsdf_glass:
+                bsdf_glass.inputs["Base Color"].default_value = (0.04, 0.12, 0.18, 1.0)
+                bsdf_glass.inputs["Roughness"].default_value = 0.02
+                bsdf_glass.inputs["Metallic"].default_value = 0.25
+                bsdf_glass.inputs["IOR"].default_value = 1.52
+                bsdf_glass.inputs["Coat Weight"].default_value = 1.0
+                bsdf_glass.inputs["Coat Roughness"].default_value = 0.01
+                
+        
+        obj.data.materials.append(mat_wall)  # index 0
+        obj.data.materials.append(mat_glass) # index 1
+        
+        # 3. Create geometry with bmesh (in memory)
         bm = bmesh.new()
         
         for x in range(count_x):
@@ -49,13 +92,15 @@ class MESH_OT_create_box(bpy.types.Operator):
                     ret = bmesh.ops.create_cube(bm, size=1.0)
                     verts = ret['verts']
                     
-                    # Меняем его размер под наши ползунки (X=ширина, Y=ширина, Z=высота)
+                    # X=width, Y=width, Z=high
                     bmesh.ops.scale(bm, vec=(w, w, h), verts=verts)
                     
                     pos_z = (h / 2) + (i * (h + gap))
-                    # Поднимаем на половину высоты, чтобы здание стояло ровно на полу (Z=0)
+                    # Raise the building on its half, in order to Z=0
                     bmesh.ops.translate(bm, vec=(pos_x, pos_y, pos_z), verts=verts)
                     
+                    
+                    # MAKING WINDOWS
                     floor_faces = set(f for v in verts for f in v.link_faces)
                     wall_faces = [face for face in floor_faces if abs(face.normal.z) < 0.1]
                     
@@ -67,17 +112,15 @@ class MESH_OT_create_box(bpy.types.Operator):
                         use_relative_offset=False
                     )
                     
-                    # 3. Создаем прямые откосы через экструдирование
+                    # Create window face
                     ext_res = bmesh.ops.extrude_discrete_faces(bm, faces=wall_faces)
                     glass_faces = ext_res['faces']
                     
-                    # 4. Задвигаем только новые стекла внутрь на 8 см
-                    # Важно: собираем уникальные вершины через set(), чтобы не сдвигать общие углы дважды!
                     
-                    
-                    # Так как для каждого окна направление свое, двигаем каждое окно отдельно:
+                    # For every window because they have different directions
                     for face in glass_faces:
-                        # Запоминаем направление нормали ДО сдвига
+                        face.material_index = 1
+                        # Write face normal before moving
                         n = face.normal.copy()
                         for v in face.verts:
                             v.co -= n * 0.15
@@ -103,23 +146,24 @@ class MESH_OT_create_box(bpy.types.Operator):
                             for v in face.verts:
                                 v.co -= n * 0.4
 
-
-        # 4. Переносим геометрию из памяти в объект и чистим память
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.001) 
+        
+        # 4. transfer geometry form memory into object in Blender, then clear memory
         bm.to_mesh(mesh)   
         bm.free()
 
         return {'FINISHED'}
 
-# 2. ПАНЕЛЬ: Отвечает только за отрисовку кнопок и ползунков
+# 2. Panel in Blender
 class VIEW3D_PT_my_panel(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
-    bl_category = 'MyGen'      # Название вкладки в N-панели
-    bl_label = 'Script'     # Заголовок окна
+    bl_category = 'MyGen'      # Name in N-panel
+    bl_label = 'Script'     # Window header
 
     def draw(self, context):
         layout = self.layout
-        # Привязываем ползунки к переменным сцены
+        # slider for each variable
         layout.prop(context.scene, "my_width")
         layout.prop(context.scene, "my_height")
         layout.prop(context.scene, "my_floors")
@@ -127,15 +171,14 @@ class VIEW3D_PT_my_panel(bpy.types.Panel):
         layout.prop(context.scene, "my_countx")
         layout.prop(context.scene, "my_county")
         layout.prop(context.scene, "my_street")
-        # Кнопка вызывает оператор по его bl_idname
+        # button calls operator with bl_idname
         layout.operator("mesh.create_box")
 
-# 3. РЕГИСТРАЦИЯ: Связываем наш код с Blender
 def register():
     bpy.utils.register_class(MESH_OT_create_box)
     bpy.utils.register_class(VIEW3D_PT_my_panel)
     
-    # Объявляем переменные для интерфейса
+    # Declare variables for the interface
     bpy.types.Scene.my_width = bpy.props.FloatProperty(name="Width", default=4.0, min=1.0)
     bpy.types.Scene.my_height = bpy.props.FloatProperty(name="Height", default=3.0, min=1.0)
     bpy.types.Scene.my_floors = bpy.props.IntProperty(name="Floors", default=1, min=1)
