@@ -2,8 +2,7 @@
 
 A lightweight, modular Blender Python add-on (`bpy` + `bmesh`) for generating parametric buildings and city blocks with customizable dimensions, window recesses, roof parapets, and procedural PBR materials.
 
-![Demo Preview](demo.gif)
-*(Замените `demo.gif` на скриншот или гифку вашего квартала в Blender)*
+![Demo Preview](BuildingGenerator.png)
 
 ## ✨ Features
 
